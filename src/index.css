@@ -1,0 +1,45 @@
+/* Tailwind v4 기본 import */
+@import "tailwindcss";
+
+/* 뚝딱색칠공부 컬러 토큰 */
+@theme {
+  --color-cream: #FFF8F0;
+  --color-coral: #FF9A8B;
+  --color-mint: #A8E6CF;
+  --color-ink: #2D2D2D;
+}
+
+/* Pretendard를 기본 폰트로 */
+body {
+  margin: 0;
+  font-family: 'Pretendard', system-ui, sans-serif;
+  background-color: var(--color-cream);
+  color: var(--color-ink);
+  -webkit-font-smoothing: antialiased;
+}
+
+#root {
+  min-height: 100svh;
+  display: flex;
+  flex-direction: column;
+}
+
+/* 모바일: 캔버스 영역에서 pull-to-refresh/스크롤 방지 */
+canvas {
+  touch-action: none;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* 슬라이더 커스텀 — coral 색상 */
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--color-coral);
+  cursor: pointer;
+  border: 2px solid white;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.15);
+}
