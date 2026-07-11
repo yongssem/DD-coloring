@@ -23,6 +23,7 @@ export default function ToolPalette({
   onBrushSizeChange,
   onUndo,
   onRedo,
+  onClearAll,
   canUndo,
   canRedo,
 }) {
@@ -54,6 +55,7 @@ export default function ToolPalette({
         <div className="flex gap-2">
           <button
             onClick={onUndo}
+            title="되돌리기"
             className={`w-10 h-10 rounded-xl text-lg transition-all
               ${canUndo ? 'bg-white shadow-sm hover:shadow-md active:scale-95' : 'bg-gray-100 text-ink/30'}`}
           >
@@ -61,10 +63,19 @@ export default function ToolPalette({
           </button>
           <button
             onClick={onRedo}
+            title="다시 실행"
             className={`w-10 h-10 rounded-xl text-lg transition-all
               ${canRedo ? 'bg-white shadow-sm hover:shadow-md active:scale-95' : 'bg-gray-100 text-ink/30'}`}
           >
             ↪️
+          </button>
+          <button
+            onClick={onClearAll}
+            title="전체 지우기"
+            className="w-10 h-10 rounded-xl text-lg bg-white shadow-sm
+                       hover:shadow-md active:scale-95 transition-all"
+          >
+            🗑️
           </button>
         </div>
       </div>

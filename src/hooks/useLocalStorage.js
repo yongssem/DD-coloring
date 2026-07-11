@@ -4,6 +4,8 @@ const STORAGE_KEY = 'ddalkak-coloring-gallery'
 const MAX_ITEMS = 10
 
 // localStorage 갤러리 CRUD 훅
+// 작품은 선 레이어(lineImage) + 색칠 레이어(colorImage)를 분리 저장 → 이어서 색칠 가능
+// 완성본은 다운로드 시점에 두 레이어를 합성해서 생성 (저장 공간 절약)
 export default function useLocalStorage() {
   const [items, setItems] = useState(() => {
     try {
@@ -14,49 +16,54 @@ export default function useLocalStorage() {
     }
   })
 
-  const save = useCallback((newItems) => {
-    setItems(newItems)
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ items: newItems }))
+  // localStorage에 기록 — 용량 초과 등 실패 시 false 반환
+  const persist = useCallback((newItems) => {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ items: newItems }))
+      return true
+    } catch {
+      return false
+    }
   }, [])
 
-  // 새 작품 저장 (canvas → 썸네일 + 완성본)
-  const addItem = useCallback((mergedCanvas, title = '') => {
+  /**
+   * 새 작품 저장
+   * @param {{merged: HTMLCanvasElement, lineCanvas: HTMLCanvasElement, colorCanvas: HTMLCanvasElement}} canvases
+   * @returns {{ok: boolean, trimmed: boolean}} ok=false면 저장 공간 부족
+   */
+  const addItem = useCallback(({ merged, lineCanvas, colorCanvas }, title = '') => {
     // 썸네일 생성 (200px 폭)
     const thumbCanvas = document.createElement('canvas')
-    const scale = 200 / mergedCanvas.width
+    const scale = 200 / merged.width
     thumbCanvas.width = 200
-    thumbCanvas.height = Math.round(mergedCanvas.height * scale)
-    thumbCanvas.getContext('2d').drawImage(mergedCanvas, 0, 0, thumbCanvas.width, thumbCanvas.height)
+    thumbCanvas.height = Math.round(merged.height * scale)
+    thumbCanvas.getContext('2d').drawImage(merged, 0, 0, thumbCanvas.width, thumbCanvas.height)
 
     const newItem = {
       id: crypto.randomUUID(),
       createdAt: new Date().toISOString(),
-      thumbnail: thumbCanvas.toDataURL('image/jpeg', 0.6),
-      fullImage: mergedCanvas.toDataURL('image/png'),
       title: title || `작품 ${new Date().toLocaleDateString('ko-KR')}`,
+      thumbnail: thumbCanvas.toDataURL('image/jpeg', 0.6),
+      lineImage: lineCanvas.toDataURL('image/png'),   // 투명 배경 + 검은 선
+      colorImage: colorCanvas.toDataURL('image/png'), // 색칠 레이어
     }
 
-    setItems((prev) => {
-      let updated = [newItem, ...prev]
-      // 최대 10개 — 초과 시 가장 오래된 것부터 삭제
-      if (updated.length > MAX_ITEMS) {
-        updated = updated.slice(0, MAX_ITEMS)
-      }
-      save(updated)
-      return updated
-    })
+    const trimmed = items.length >= MAX_ITEMS
+    const updated = [newItem, ...items].slice(0, MAX_ITEMS)
 
-    return newItem
-  }, [save])
+    if (!persist(updated)) {
+      return { ok: false, trimmed: false }
+    }
+    setItems(updated)
+    return { ok: true, trimmed }
+  }, [items, persist])
 
   // 삭제
   const removeItem = useCallback((id) => {
-    setItems((prev) => {
-      const updated = prev.filter((item) => item.id !== id)
-      save(updated)
-      return updated
-    })
-  }, [save])
+    const updated = items.filter((item) => item.id !== id)
+    persist(updated)
+    setItems(updated)
+  }, [items, persist])
 
   // JSON 백업 내보내기
   const exportBackup = useCallback(() => {
@@ -78,14 +85,16 @@ export default function useLocalStorage() {
       try {
         const data = JSON.parse(e.target.result)
         if (data.items && Array.isArray(data.items)) {
-          save(data.items.slice(0, MAX_ITEMS))
+          const restored = data.items.slice(0, MAX_ITEMS)
+          persist(restored)
+          setItems(restored)
         }
       } catch {
         // 파싱 실패 무시
       }
     }
     reader.readAsText(file)
-  }, [save])
+  }, [persist])
 
   return { items, addItem, removeItem, exportBackup, importBackup }
 }

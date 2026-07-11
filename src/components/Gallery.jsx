@@ -1,12 +1,23 @@
 import { useRef } from 'react'
+import { mergeToDataURL } from '../utils/imageHelpers'
 
-// 갤러리: 저장된 색칠 작품 썸네일 그리드 + 삭제 + 다운로드 + JSON 백업/복구
-export default function Gallery({ items, onRemove, onExport, onImport }) {
+// 갤러리: 저장된 색칠 작품 썸네일 그리드 + 이어 색칠 + 삭제 + 다운로드 + JSON 백업/복구
+export default function Gallery({ items, onRemove, onResume, onExport, onImport }) {
   const importRef = useRef(null)
 
-  const handleDownload = (item) => {
+  const handleDownload = async (item) => {
+    let href
+    if (item.lineImage && item.colorImage) {
+      // 저장된 두 레이어를 합성해서 완성본 생성
+      href = await mergeToDataURL(item.colorImage, item.lineImage)
+    } else if (item.fullImage) {
+      // 구버전 저장 형식 호환
+      href = item.fullImage
+    } else {
+      return
+    }
     const a = document.createElement('a')
-    a.href = item.fullImage
+    a.href = href
     a.download = `${item.title}.png`
     a.click()
   }
@@ -63,6 +74,16 @@ export default function Gallery({ items, onRemove, onExport, onImport }) {
                 {new Date(item.createdAt).toLocaleDateString('ko-KR')}
               </p>
               <div className="flex gap-1 mt-2">
+                {/* 이어서 색칠 (레이어가 저장된 작품만) */}
+                {item.lineImage && item.colorImage && (
+                  <button
+                    onClick={() => onResume(item)}
+                    className="flex-1 py-1.5 bg-coral/80 text-white rounded-xl text-xs font-semibold
+                               hover:bg-coral active:scale-95 transition-all"
+                  >
+                    🖍️ 이어서
+                  </button>
+                )}
                 <button
                   onClick={() => handleDownload(item)}
                   className="flex-1 py-1.5 bg-mint/50 text-ink rounded-xl text-xs font-semibold

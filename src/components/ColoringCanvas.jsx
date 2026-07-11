@@ -6,9 +6,17 @@ import ToolPalette from './ToolPalette'
 // 색칠 캔버스: 선 레이어(위) + 색칠 레이어(아래) 분리
 // 선은 절대 지워지지 않고, 색칠만 아래에서 진행
 
-export default function ColoringCanvas({ edgeData, canvasWidth, canvasHeight, onBack, onSaveToGallery }) {
+export default function ColoringCanvas({
+  edgeData,
+  canvasWidth,
+  canvasHeight,
+  initialColorData = null, // 갤러리에서 이어서 색칠할 때 복원할 색칠 레이어
+  onBack,
+  onSaveToGallery,
+}) {
   const colorRef = useRef(null)   // 색칠 레이어 (아래)
   const lineRef = useRef(null)    // 선 레이어 (위, 이벤트 수신)
+  const lineMaskRef = useRef(null) // 선 위치 마스크 — flood fill 경계용
   const isDrawing = useRef(false)
   const lastPos = useRef(null)
 
@@ -19,7 +27,7 @@ export default function ColoringCanvas({ edgeData, canvasWidth, canvasHeight, on
 
   const { pushSnapshot, undo, redo, canUndo, canRedo, clear } = useCanvasHistory()
 
-  // 초기화: 선 레이어에 엣지 데이터 그리기, 색칠 레이어는 흰색
+  // 초기화: 선 레이어에 엣지 데이터 그리기, 색칠 레이어는 흰색(또는 복원본)
   useEffect(() => {
     const colorCanvas = colorRef.current
     const lineCanvas = lineRef.current
@@ -30,30 +38,45 @@ export default function ColoringCanvas({ edgeData, canvasWidth, canvasHeight, on
     lineCanvas.width = canvasWidth
     lineCanvas.height = canvasHeight
 
-    // 색칠 레이어: 흰색으로 초기화
+    // 색칠 레이어: 흰색으로 초기화 후, 이어서 색칠이면 저장본 복원
     const colorCtx = colorCanvas.getContext('2d')
     colorCtx.fillStyle = '#FFFFFF'
     colorCtx.fillRect(0, 0, canvasWidth, canvasHeight)
+    if (
+      initialColorData &&
+      initialColorData.width === canvasWidth &&
+      initialColorData.height === canvasHeight
+    ) {
+      colorCtx.putImageData(initialColorData, 0, 0)
+    }
 
-    // 선 레이어: 엣지 데이터를 그리되, 흰색 부분은 투명하게
+    // 선 레이어: 엣지 데이터를 그리되, 선이 아닌 부분은 투명하게
+    // 동시에 flood fill 경계 마스크 생성
     const lineCtx = lineCanvas.getContext('2d')
     const lineData = lineCtx.createImageData(canvasWidth, canvasHeight)
+    const mask = new Uint8Array(canvasWidth * canvasHeight)
     for (let i = 0; i < edgeData.data.length; i += 4) {
-      const isBlack = edgeData.data[i] === 0 && edgeData.data[i + 1] === 0 && edgeData.data[i + 2] === 0
-      if (isBlack) {
+      const isLine =
+        edgeData.data[i + 3] > 128 && // 불투명하고
+        edgeData.data[i] < 50 &&      // 어두운 픽셀 = 선
+        edgeData.data[i + 1] < 50 &&
+        edgeData.data[i + 2] < 50
+      if (isLine) {
         lineData.data[i] = 0
         lineData.data[i + 1] = 0
         lineData.data[i + 2] = 0
         lineData.data[i + 3] = 255
+        mask[i / 4] = 1
       } else {
-        // 흰색 부분은 투명
+        // 선이 아닌 부분은 투명
         lineData.data[i + 3] = 0
       }
     }
     lineCtx.putImageData(lineData, 0, 0)
+    lineMaskRef.current = mask
 
     clear()
-  }, [edgeData, canvasWidth, canvasHeight, clear])
+  }, [edgeData, canvasWidth, canvasHeight, initialColorData, clear])
 
   // 캔버스 좌표 계산 (CSS 크기 vs 실제 해상도 보정)
   const getCanvasPos = useCallback((e) => {
@@ -63,18 +86,13 @@ export default function ColoringCanvas({ edgeData, canvasWidth, canvasHeight, on
     const scaleX = canvas.width / rect.width
     const scaleY = canvas.height / rect.height
 
-    let clientX, clientY
-    if (e.touches) {
-      clientX = e.touches[0].clientX
-      clientY = e.touches[0].clientY
-    } else {
-      clientX = e.clientX
-      clientY = e.clientY
-    }
+    const x = Math.round((e.clientX - rect.left) * scaleX)
+    const y = Math.round((e.clientY - rect.top) * scaleY)
 
+    // 포인터 캡처 중 캔버스 밖으로 나가도 안전하도록 범위 보정
     return {
-      x: Math.round((clientX - rect.left) * scaleX),
-      y: Math.round((clientY - rect.top) * scaleY),
+      x: Math.max(0, Math.min(canvas.width - 1, x)),
+      y: Math.max(0, Math.min(canvas.height - 1, y)),
     }
   }, [])
 
@@ -107,7 +125,9 @@ export default function ColoringCanvas({ edgeData, canvasWidth, canvasHeight, on
     if (!pos) return
 
     if (tool === 'fill') {
-      // 페인트 버킷: 색칠 레이어에서 flood fill
+      // 페인트 버킷: 선 마스크를 경계로 색칠 레이어에서 flood fill
+      const mask = lineMaskRef.current
+      if (mask && mask[pos.y * canvasWidth + pos.x]) return // 선 위 클릭은 무시
       const ctx = colorRef.current.getContext('2d')
       pushSnapshot(colorRef.current)
       const imgData = ctx.getImageData(0, 0, canvasWidth, canvasHeight)
@@ -115,11 +135,12 @@ export default function ColoringCanvas({ edgeData, canvasWidth, canvasHeight, on
       const r = parseInt(hex.slice(1, 3), 16)
       const g = parseInt(hex.slice(3, 5), 16)
       const b = parseInt(hex.slice(5, 7), 16)
-      floodFill(imgData, pos.x, pos.y, [r, g, b, 255])
+      floodFill(imgData, pos.x, pos.y, [r, g, b, 255], { boundaryMask: mask })
       ctx.putImageData(imgData, 0, 0)
       forceUpdate((n) => n + 1)
     } else {
-      // 브러시/지우개 시작
+      // 브러시/지우개 시작 — 포인터 캡처로 캔버스 밖에서도 스트로크 유지
+      lineRef.current?.setPointerCapture?.(e.pointerId)
       pushSnapshot(colorRef.current)
       isDrawing.current = true
       lastPos.current = pos
@@ -152,6 +173,17 @@ export default function ColoringCanvas({ edgeData, canvasWidth, canvasHeight, on
   }
   const handleRedo = () => {
     redo(colorRef.current)
+    forceUpdate((n) => n + 1)
+  }
+
+  // 전체 지우기 — 색칠 레이어를 흰색으로 (undo 가능)
+  const handleClearAll = () => {
+    const canvas = colorRef.current
+    if (!canvas) return
+    pushSnapshot(canvas)
+    const ctx = canvas.getContext('2d')
+    ctx.fillStyle = '#FFFFFF'
+    ctx.fillRect(0, 0, canvasWidth, canvasHeight)
     forceUpdate((n) => n + 1)
   }
 
@@ -191,6 +223,15 @@ export default function ColoringCanvas({ edgeData, canvasWidth, canvasHeight, on
     a.click()
   }
 
+  // 갤러리 저장: 합성본(썸네일용) + 레이어별 캔버스(이어서 색칠용)
+  const handleSaveToGallery = () => {
+    onSaveToGallery?.({
+      merged: getMergedCanvas(),
+      lineCanvas: lineRef.current,
+      colorCanvas: colorRef.current,
+    })
+  }
+
   return (
     <div className="space-y-4">
       {/* 캔버스 영역 — 두 레이어 겹치기 */}
@@ -208,7 +249,7 @@ export default function ColoringCanvas({ edgeData, canvasWidth, canvasHeight, on
           onPointerDown={handleStart}
           onPointerMove={handleMove}
           onPointerUp={handleEnd}
-          onPointerLeave={handleEnd}
+          onPointerCancel={handleEnd}
         />
       </div>
 
@@ -222,6 +263,7 @@ export default function ColoringCanvas({ edgeData, canvasWidth, canvasHeight, on
         onBrushSizeChange={setBrushSize}
         onUndo={handleUndo}
         onRedo={handleRedo}
+        onClearAll={handleClearAll}
         canUndo={canUndo()}
         canRedo={canRedo()}
       />
@@ -250,7 +292,7 @@ export default function ColoringCanvas({ edgeData, canvasWidth, canvasHeight, on
           💾 PNG 저장
         </button>
         <button
-          onClick={() => onSaveToGallery?.(getMergedCanvas())}
+          onClick={handleSaveToGallery}
           className="py-3 bg-coral text-white rounded-2xl font-semibold
                      shadow-md hover:shadow-lg hover:brightness-105
                      active:scale-95 transition-all"
