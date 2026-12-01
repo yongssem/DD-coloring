@@ -6,6 +6,11 @@ import ColoringCanvas from './components/ColoringCanvas'
 import Gallery from './components/Gallery'
 import useLocalStorage from './hooks/useLocalStorage'
 
+const updates = [
+  { date: '2026-12-02', items: ['첫 화면에서 업데이트 날짜와 내역을 볼 수 있어요.', '열 수 없는 사진을 선택하면 다른 사진을 고르도록 안내해요.', '앱에 쓰는 라이브러리에 보안 패치를 적용했어요.'] },
+  { date: '2026-04-14', items: ['사진을 색칠 도안으로 바꾸고, 완성한 작품을 갤러리에 저장할 수 있게 됐어요.'] },
+]
+
 // 앱 플로우: upload → extract → color, 별도 갤러리 탭
 function App() {
   const [step, setStep] = useState('upload')
@@ -77,6 +82,23 @@ function App() {
             🖼️ 갤러리 {items.length > 0 && `(${items.length})`}
           </button>
         </div>
+        {showCreate && step === 'upload' && (
+          <details className="mx-auto mt-3 w-fit max-w-[calc(100%-2rem)] rounded-2xl border border-ink/15 bg-white/70 px-3 text-sm text-ink">
+            <summary className="cursor-pointer rounded-lg py-2 font-semibold focus-visible:outline-2 focus-visible:outline-offset-2">
+              업데이트 내역 · <time dateTime={updates[0].date}>{updates[0].date}</time>
+            </summary>
+            <ol className="space-y-3 border-t border-ink/15 py-2 text-left">
+              {updates.map(({ date, items }, index) => (
+                <li key={date}>
+                  {index > 0 && <time className="font-semibold" dateTime={date}>{date}</time>}
+                  <ul className="ml-4 list-disc space-y-1">
+                    {items.map(item => <li key={item}>{item}</li>)}
+                  </ul>
+                </li>
+              ))}
+            </ol>
+          </details>
+        )}
       </header>
 
       {/* 저장 알림 토스트 */}

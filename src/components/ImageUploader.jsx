@@ -3,23 +3,45 @@ import { useState, useRef, useCallback } from 'react'
 // 이미지 입력 3가지: 파일 선택, 카메라 촬영, 드래그앤드롭
 export default function ImageUploader({ onImageLoad }) {
   const [isDragging, setIsDragging] = useState(false)
+  const [error, setError] = useState('')
+  const loadIdRef = useRef(0)
   const fileInputRef = useRef(null)
   const cameraInputRef = useRef(null)
 
   // 파일 → Image 객체로 변환 후 부모에 전달
   const handleFile = useCallback((file) => {
-    if (!file || !file.type.startsWith('image/')) return
+    if (!file) return
+    const loadId = ++loadIdRef.current
+    setError('')
+
+    const showError = () => {
+      if (loadId === loadIdRef.current) {
+        setError('사진을 열 수 없어요. 다른 이미지 파일을 선택해 주세요.')
+      }
+    }
+
+    if (!file.type.startsWith('image/')) {
+      showError()
+      return
+    }
+
     const reader = new FileReader()
-    reader.onload = (e) => {
+    reader.onerror = showError
+    reader.onload = () => {
+      if (loadId !== loadIdRef.current) return
       const img = new Image()
-      img.onload = () => onImageLoad(img)
-      img.src = e.target.result
+      img.onerror = showError
+      img.onload = () => {
+        if (loadId === loadIdRef.current) onImageLoad(img)
+      }
+      img.src = reader.result
     }
     reader.readAsDataURL(file)
   }, [onImageLoad])
 
   const handleFileChange = (e) => {
     handleFile(e.target.files[0])
+    e.target.value = ''
   }
 
   // 드래그앤드롭 핸들러
@@ -74,6 +96,8 @@ export default function ImageUploader({ onImageLoad }) {
           📸 카메라 촬영
         </button>
       </div>
+
+      {error && <p role="alert" className="mt-4 text-sm font-semibold text-ink">{error}</p>}
 
       {/* 숨겨진 file input */}
       <input
